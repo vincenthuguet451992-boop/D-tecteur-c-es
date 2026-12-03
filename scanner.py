@@ -7,7 +7,7 @@ TELEGRAM_CHAT_ID = os.environ.get('TELEGRAM_CHAT_ID')
 
 SPORT = 'soccer_france_ligue_one'
 REGIONS = 'eu'
-BOOKMAKERS_FR = 'betclic_fr,unibet_fr,pmu_fr,winamax_fr'
+BOOKMAKERS
 MARKETS = 'h2h'
 
 def envoyer_telegram(message):
