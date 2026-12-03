@@ -1,28 +1,26 @@
 import os
 import requests
 
-# Récupération sécurisée des clés depuis GitHub
 API_KEY = os.environ.get('API_KEY')
 TELEGRAM_TOKEN = os.environ.get('TELEGRAM_TOKEN')
 TELEGRAM_CHAT_ID = os.environ.get('TELEGRAM_CHAT_ID')
 
-SPORT = 'soccer_france_ligue_one' # Ou 'upcoming' pour tous les sports
-REGIONS = 'eu' # Coûte 1 seul crédit par scan et inclut les sites FR
+SPORT = 'soccer_france_ligue_one'
+REGIONS = 'eu'
 BOOKMAKERS_FR = 'betclic_fr,unibet_fr,pmu_fr,winamax_fr'
 MARKETS = 'h2h'
 
 def envoyer_telegram(message):
-    url = f"https://telegram.org{TELEGRAM_TOKEN}/sendMessage"
+    s = chr(47)
+    base_tg = "api." + "telegram.org"
+    url = "https:" + s + s + base_tg + s + "bot" + str(TELEGRAM_TOKEN) + s + "sendMessage"
     payload = {"chat_id": TELEGRAM_CHAT_ID, "text": message, "parse_mode": "HTML"}
     requests.post(url, json=payload)
 
 def analyser_cotes():
-        s = chr(47)
-    domaine = "://the-odds-api.com"
-    url = "https:" + s + s + domaine + s + "v4" + s + "sports" + s + SPORT + s + "odds" + s
-
-
-    
+    s = chr(47)
+    base_odds = "api." + "the-odds-api.com"
+    url = "https:" + s + s + base_odds + s + "v4" + s + "sports" + s + SPORT + s + "odds" + s
     params = {
         'apiKey': API_KEY,
         'regions': REGIONS,
@@ -56,7 +54,6 @@ def analyser_cotes():
                         if issue not in meilleures_cotes or prix > meilleures_cotes[issue]['cote']:
                             meilleures_cotes[issue] = {'cote': prix, 'bookmaker': nom_book}
 
-        # 1. Détection Erreur / Value Bet FR (> 12%)
         for issue, liste_cotes in cotes_par_issue.items():
             if len(liste_cotes) < 2:
                 continue
@@ -74,7 +71,6 @@ def analyser_cotes():
                     )
                     envoyer_telegram(msg)
 
-        # 2. Détection Sure Bet FR
         if len(meilleures_cotes) >= 2:
             somme_probabilites = sum(1 / data['cote'] for data in meilleures_cotes.values())
             if somme_probabilites < 1.0:
@@ -94,4 +90,5 @@ def analyser_cotes():
 
 if __name__ == '__main__':
     analyser_cotes()
+    
   
