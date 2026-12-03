@@ -5,7 +5,7 @@ API_KEY = os.environ.get('API_KEY')
 TELEGRAM_TOKEN = os.environ.get('TELEGRAM_TOKEN')
 TELEGRAM_CHAT_ID = os.environ.get('TELEGRAM_CHAT_ID')
 
-SPORT = 'soccer_france_ligue_one' # Ou 'upcoming' pour tous les sports
+SPORT = 'upcoming'
 REGIONS = 'eu'
 MARKETS = 'h2h'
 
