@@ -1,4 +1,3 @@
-
 import os
 import json
 import requests
@@ -8,15 +7,17 @@ TELEGRAM_TOKEN = os.environ.get('TELEGRAM_TOKEN')
 TELEGRAM_CHAT_ID = os.environ.get('TELEGRAM_CHAT_ID')
 
 # --- TES RÉGLAGES PERSONNALISÉS ---
-SPORT = 'upcoming'        # Tous les sports
-REGIONS = 'eu'            # Marché européen
-MARKETS = 'h2h'           # Vainqueur du match
+SPORT = 'upcoming'          # Tous les sports (ou 'soccer_france_ligue_one')
+REGIONS = 'eu'
+MARKETS = 'h2h'
 
-MISE_TOTALE = 50          # Ton budget en euros pour les Sure Bets
-SEUIL_ERREUR_PCT = 30.0   # Alerte 1 : Cote +30% au-dessus de la moyenne
-SEUIL_SUREBET_PCT = 1.5   # Alerte 2 : Profit garanti >= 1.5%
-SEUIL_CHUTE_PCT = 15.0    # Alerte 3 : Chute de cote >= 15% en 1 heure (grosse mise)
-SITES_A_IGNORER = ['Betfair', 'Betfair Exchange']
+# Sélection stricte : Bookmakers FR + 1xBet + Pinnacle
+BOOKMAKERS_CIBLES = 'betclic_fr,unibet_fr,pmu_fr,winamax_fr,onexbet,pinnacle'
+
+MISE_TOTALE = 50            # Budget en euros pour les Sure Bets
+SEUIL_ERREUR_PCT = 15.0     # Alerte 1 : Cote +15% au-dessus de la moyenne du groupe
+SEUIL_SUREBET_PCT = 1.0     # Alerte 2 : Profit garanti >= 1.0%
+SEUIL_CHUTE_PCT = 12.0      # Alerte 3 : Chute de cote >= 12% en 1 heure
 FICHIER_MEMOIRE = 'historique.json'
 
 def envoyer_telegram(message):
@@ -51,6 +52,7 @@ def analyser_cotes():
     params = {
         'apiKey': API_KEY,
         'regions': REGIONS,
+        'bookmakers': BOOKMAKERS_CIBLES,
         'markets': MARKETS,
         'oddsFormat': 'decimal'
     }
@@ -61,7 +63,7 @@ def analyser_cotes():
         return
 
     matchs = response.json()
-    print(f"{len(matchs)} matchs analysés tous sports confondus.")
+    print(f"{len(matchs)} matchs analysés (FR + 1xBet + Pinnacle).")
     
     ancien_historique = charger_historique()
     nouvel_historique = {}
@@ -76,9 +78,6 @@ def analyser_cotes():
 
         for bookmaker in match['bookmakers']:
             nom_book = bookmaker['title']
-            if nom_book in SITES_A_IGNORER:
-                continue
-                
             for market in bookmaker['markets']:
                 if market['key'] == 'h2h':
                     for outcome in market['outcomes']:
@@ -89,39 +88,36 @@ def analyser_cotes():
                         if issue not in meilleures_cotes or prix > meilleures_cotes[issue]['cote']:
                             meilleures_cotes[issue] = {'cote': prix, 'bookmaker': nom_book}
 
-        # 1. Détection des grosses erreurs de cotes (>= +30%) & Chutes de cotes (>= 15%)
+        # 1. Erreurs de cotes (>= +15%) & Chutes (>= 12%)
         for issue, liste_cotes in cotes_par_issue.items():
-            if len(liste_cotes) < 3:
+            if len(liste_cotes) < 2:
                 continue
             moyenne_actuelle = sum(c[1] for c in liste_cotes) / len(liste_cotes)
             
-            # Sauvegarde de la moyenne actuelle pour le prochain scan
             cle_memoire = f"{match_id}_{issue}"
             nouvel_historique[cle_memoire] = round(moyenne_actuelle, 3)
 
-            # Comparaison avec la moyenne d'il y a 1 heure (Dropping Odds)
             if cle_memoire in ancien_historique:
                 ancienne_moyenne = ancien_historique[cle_memoire]
                 if ancienne_moyenne > 0:
                     chute_pct = ((ancienne_moyenne - moyenne_actuelle) / ancienne_moyenne) * 100
                     if chute_pct >= SEUIL_CHUTE_PCT:
                         messages_alertes.append(
-                            f"📉 GROSSE CHUTE DE COTE (-{round(chute_pct, 1)}%) : {nom_match}\n"
-                            f"👉 {issue} : passée de {round(ancienne_moyenne, 2)} à {round(moyenne_actuelle, 2)} en 1h"
+                            f"📉 CHUTE DE COTE (-{round(chute_pct, 1)}%) : {nom_match}\n"
+                            f"👉 {issue} : de {round(ancienne_moyenne, 2)} à {round(moyenne_actuelle, 2)} en 1h"
                         )
 
-            # Vérification d'erreur sur un site précis par rapport à la moyenne
             for book, cote in liste_cotes:
                 ecart_pct = ((cote - moyenne_actuelle) / moyenne_actuelle) * 100
                 if ecart_pct >= SEUIL_ERREUR_PCT:
                     messages_alertes.append(
-                        f"🚨 GROSSE ERREUR (+{round(ecart_pct, 1)}%) : {nom_match}\n"
+                        f"🚨 ERREUR / VALUE (+{round(ecart_pct, 1)}%) : {nom_match}\n"
                         f"👉 {issue} @ {cote} sur {book} (Moyenne: {round(moyenne_actuelle, 2)})"
                     )
 
-        # 2. Détection des Sure Bets rentables (>= +1.5%)
+        # 2. Sure Bets (>= +1.0%)
         if len(meilleures_cotes) >= 2:
-            somme_probabilites = sum(1 / data['cote'] for data in meilleures_cotes.values())
+            somme_probabilites = sum(1 / d['cote'] for d in meilleures_cotes.values())
             if somme_probabilites < 1.0:
                 profit_pct = ((1 / somme_probabilites) - 1) * 100
                 if profit_pct >= SEUIL_SUREBET_PCT:
@@ -136,10 +132,9 @@ def analyser_cotes():
                         f"{nom_match}\n" + "\n".join(repartition)
                     )
 
-    # Sauvegarde du nouvel historique pour l'heure suivante
     sauvegarder_historique(nouvel_historique)
 
-    print(f"{len(messages_alertes)} alerte(s) majeure(s) trouvée(s).")
+    print(f"{len(messages_alertes)} alerte(s) trouvée(s).")
     if messages_alertes:
         bloc = "\n\n".join(messages_alertes)[:4000]
         envoyer_telegram(bloc)
