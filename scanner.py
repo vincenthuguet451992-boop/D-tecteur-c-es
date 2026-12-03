@@ -17,7 +17,9 @@ def envoyer_telegram(message):
     requests.post(url, json=payload)
 
 def analyser_cotes():
-    url = f'https://the-odds-api.com{SPORT}/odds/'
+        domaine = "://the-odds-api.com"
+    url = "https://" + domaine + "/v4/sports/" + SPORT + "/odds/"
+
     
     params = {
         'apiKey': API_KEY,
