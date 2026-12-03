@@ -23,7 +23,6 @@ def analyser_cotes():
     params = {
         'apiKey': API_KEY,
         'regions': REGIONS,
-        'bookmakers': BOOKMAKERS
         'markets': MARKETS,
         'oddsFormat': 'decimal'
     }
