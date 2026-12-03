@@ -5,15 +5,21 @@ API_KEY = os.environ.get('API_KEY')
 TELEGRAM_TOKEN = os.environ.get('TELEGRAM_TOKEN')
 TELEGRAM_CHAT_ID = os.environ.get('TELEGRAM_CHAT_ID')
 
-SPORT = 'soccer_france_ligue_one'
+SPORT = 'soccer_france_ligue_one' # Ou 'upcoming' pour tous les sports
 REGIONS = 'eu'
 MARKETS = 'h2h'
+
+# Réglages de précision
+SEUIL_ERREUR_PCT = 30.0   # Alerte uniquement si cote +30% au-dessus de la moyenne
+SEUIL_SUREBET_PCT = 1.5   # Alerte uniquement si profit garanti >= 1.5%
+SITES_A_IGNORER = ['Betfair', 'Betfair Exchange'] # Évite les commissions Exchange
 
 def envoyer_telegram(message):
     s = chr(47)
     base_tg = "api." + "telegram.org"
-    url = "https:" + s + s + base_tg + s + "bot" + str(TELEGRAM_TOKEN) + s + "sendMessage"
-    payload = {"chat_id": TELEGRAM_CHAT_ID, "text": message, "parse_mode": "HTML"}
+    url = "https:" + s + s + base_tg + s + "bot" + str(TELEGRAM_TOKEN).strip() + s + "sendMessage"
+    texte_propre = message.replace("<b>", "").replace("</b>", "")
+    payload = {"chat_id": str(TELEGRAM_CHAT_ID).strip(), "text": texte_propre}
     try:
         r = requests.post(url, json=payload, timeout=15)
         print(f"Statut envoi Telegram : {r.status_code}")
@@ -47,6 +53,9 @@ def analyser_cotes():
 
         for bookmaker in match['bookmakers']:
             nom_book = bookmaker['title']
+            if nom_book in SITES_A_IGNORER:
+                continue
+                
             for market in bookmaker['markets']:
                 if market['key'] == 'h2h':
                     for outcome in market['outcomes']:
@@ -57,36 +66,36 @@ def analyser_cotes():
                         if issue not in meilleures_cotes or prix > meilleures_cotes[issue]['cote']:
                             meilleures_cotes[issue] = {'cote': prix, 'bookmaker': nom_book}
 
-        # 1. Erreurs / Value Bets (> 15% sur le marché EU)
+        # 1. Détection des grosses erreurs de cotes (>= +30%)
         for issue, liste_cotes in cotes_par_issue.items():
-            if len(liste_cotes) < 3:
+            if len(liste_cotes) < 4:
                 continue
             moyenne = sum(c[1] for c in liste_cotes) / len(liste_cotes)
             for book, cote in liste_cotes:
                 ecart_pct = ((cote - moyenne) / moyenne) * 100
-                if ecart_pct >= 15.0:
+                if ecart_pct >= SEUIL_ERREUR_PCT:
                     messages_alertes.append(
-                        f"🚨 <b>VALUE ({round(ecart_pct, 1)}%)</b> : {nom_match}\n"
-                        f"👉 {issue} @ <b>{cote}</b> sur {book} (Moy: {round(moyenne, 2)})"
+                        f"🚨 GROSSE ERREUR (+{round(ecart_pct, 1)}%) : {nom_match}\n"
+                        f"👉 {issue} @ {cote} sur {book} (Moyenne: {round(moyenne, 2)})"
                     )
 
-        # 2. Sure Bets
+        # 2. Détection des Sure Bets rentables (>= +1.5%)
         if len(meilleures_cotes) >= 2:
             somme_probabilites = sum(1 / data['cote'] for data in meilleures_cotes.values())
             if somme_probabilites < 1.0:
                 profit_pct = ((1 / somme_probabilites) - 1) * 100
-                repartition = []
-                for k, v in meilleures_cotes.items():
-                    mise = round((100 / v['cote']) / somme_probabilites, 2)
-                    repartition.append(f"• {k}: {v['cote']} ({v['bookmaker']} -> {mise}€)")
-                
-                messages_alertes.append(
-                    f"💎 <b>SURE BET (+{round(profit_pct, 2)}%)</b> : {nom_match}\n" + "\n".join(repartition)
-                )
+                if profit_pct >= SEUIL_SUREBET_PCT:
+                    repartition = []
+                    for k, v in meilleures_cotes.items():
+                        mise = round((100 / v['cote']) / somme_probabilites, 2)
+                        repartition.append(f"• {k}: {v['cote']} ({v['bookmaker']} -> {mise}€)")
+                    
+                    messages_alertes.append(
+                        f"💎 SURE BET (+{round(profit_pct, 2)}%) : {nom_match}\n" + "\n".join(repartition)
+                    )
 
-    print(f"{len(messages_alertes)} alerte(s) trouvée(s).")
+    print(f"{len(messages_alertes)} alerte(s) majeure(s) trouvée(s).")
     if messages_alertes:
-        # Envoi groupé (limite à 4000 caractères pour Telegram)
         bloc = "\n\n".join(messages_alertes)[:4000]
         envoyer_telegram(bloc)
 
