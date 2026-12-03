@@ -5,14 +5,15 @@ API_KEY = os.environ.get('API_KEY')
 TELEGRAM_TOKEN = os.environ.get('TELEGRAM_TOKEN')
 TELEGRAM_CHAT_ID = os.environ.get('TELEGRAM_CHAT_ID')
 
-SPORT = 'upcoming'
-REGIONS = 'eu'
-MARKETS = 'h2h'
+# --- TES RÉGLAGES PERSONNALISÉS ---
+SPORT = 'upcoming'        # Tous les sports (Foot, Tennis, NBA, Hockey, Rugby...)
+REGIONS = 'eu'            # Marché européen
+MARKETS = 'h2h'           # Vainqueur du match (1N2 ou 1-2)
 
-# Réglages de précision
-SEUIL_ERREUR_PCT = 30.0   # Alerte uniquement si cote +30% au-dessus de la moyenne
-SEUIL_SUREBET_PCT = 1.5   # Alerte uniquement si profit garanti >= 1.5%
-SITES_A_IGNORER = ['Betfair', 'Betfair Exchange'] # Évite les commissions Exchange
+MISE_TOTALE = 50          # Ton budget en euros pour le calcul des Sure Bets
+SEUIL_ERREUR_PCT = 30.0   # Alerte si cote +30% au-dessus de la moyenne
+SEUIL_SUREBET_PCT = 1.5   # Alerte si profit garanti >= 1.5%
+SITES_A_IGNORER = ['Betfair', 'Betfair Exchange']
 
 def envoyer_telegram(message):
     s = chr(47)
@@ -43,11 +44,12 @@ def analyser_cotes():
         return
 
     matchs = response.json()
-    print(f"{len(matchs)} matchs analysés.")
+    print(f"{len(matchs)} matchs analysés tous sports confondus.")
     messages_alertes = []
 
     for match in matchs:
-        nom_match = f"{match['home_team']} vs {match['away_team']}"
+        sport_nom = match.get('sport_title', 'Sport')
+        nom_match = f"[{sport_nom}] {match['home_team']} vs {match['away_team']}"
         cotes_par_issue = {}
         meilleures_cotes = {}
 
@@ -85,13 +87,15 @@ def analyser_cotes():
             if somme_probabilites < 1.0:
                 profit_pct = ((1 / somme_probabilites) - 1) * 100
                 if profit_pct >= SEUIL_SUREBET_PCT:
+                    gain_net = round(MISE_TOTALE * (profit_pct / 100), 2)
                     repartition = []
                     for k, v in meilleures_cotes.items():
-                        mise = round((100 / v['cote']) / somme_probabilites, 2)
-                        repartition.append(f"• {k}: {v['cote']} ({v['bookmaker']} -> {mise}€)")
+                        mise = round((MISE_TOTALE / v['cote']) / somme_probabilites, 2)
+                        repartition.append(f"• {k}: {v['cote']} ({v['bookmaker']} -> miser {mise}€)")
                     
                     messages_alertes.append(
-                        f"💎 SURE BET (+{round(profit_pct, 2)}%) : {nom_match}\n" + "\n".join(repartition)
+                        f"💎 SURE BET (+{round(profit_pct, 2)}% | +{gain_net}€ sur {MISE_TOTALE}€)\n"
+                        f"{nom_match}\n" + "\n".join(repartition)
                     )
 
     print(f"{len(messages_alertes)} alerte(s) majeure(s) trouvée(s).")
