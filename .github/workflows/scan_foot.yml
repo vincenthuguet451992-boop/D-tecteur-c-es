@@ -2,7 +2,6 @@ name: Scan Football (API-Sports)
 
 on:
   schedule:
-    # Tourne toutes les 20 minutes entre 08h et 22h UTC (09h-23h en France)
     - cron: '*/20 8-22 * * *'
   workflow_dispatch:
 
