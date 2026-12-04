@@ -30,10 +30,12 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python scanner_foot.py
 
-      - name: Sauvegarder historique foot
+            - name: Sauvegarder historique foot
         run: |
-          git config --global user.name "Bot Foot"
-          git config --global user.email "botfoot@github.com"
-          git add historique_foot.json
-          git diff --quiet && git diff --staged --quiet || (git commit -m "Mise a jour historique foot" && git push)
+          if [ -f historique_foot.json ]; then
+            git config --global user.name "Bot Foot"
+            git config --global user.email "botfoot@github.com"
+            git add historique_foot.json
+            git diff --quiet && git diff --staged --quiet || (git commit -m "Mise a jour historique foot" && git push)
+          fi
           
