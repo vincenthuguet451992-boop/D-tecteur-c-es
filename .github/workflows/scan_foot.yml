@@ -30,7 +30,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python scanner_foot.py
 
-            - name: Sauvegarder historique foot
+      - name: Sauvegarder historique foot
         run: |
           if [ -f historique_foot.json ]; then
             git config --global user.name "Bot Foot"
