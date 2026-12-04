@@ -2,7 +2,11 @@ name: Scan Cotes FR
 
 on:
   schedule:
-    - cron: '15 7-22 * * *'
+    # 1. Créneau spécial Asie/Chine : 10h00 et 11h30 (heure de Paris = 09h00 et 10h30 UTC)
+    - cron: '0 9 * * *'
+    - cron: '30 10 * * *'
+    # 2. Créneau soirée : toutes les 30 min entre 17h00 et 21h30 (heure de Paris = 16h00 à 20h30 UTC)
+    - cron: '*/30 16-20 * * *'
   workflow_dispatch:
 
 permissions:
@@ -32,8 +36,10 @@ jobs:
 
       - name: Sauvegarder l'historique des cotes
         run: |
-          git config --global user.name "Bot Cotes"
-          git config --global user.email "bot@github.com"
-          git add historique.json
-          git diff --quiet && git diff --staged --quiet || (git commit -m "Mise a jour historique" && git push)
+          if [ -f historique.json ]; then
+            git config --global user.name "Bot Cotes"
+            git config --global user.email "bot@github.com"
+            git add historique.json
+            git diff --quiet && git diff --staged --quiet || (git commit -m "Mise a jour historique" && git push)
+          fi
           
