@@ -4,7 +4,13 @@ import json
 import time
 import requests
 from playwright.sync_api import sync_playwright
-from playwright_stealth import stealth_sync
+
+try:
+    from playwright_stealth import Stealth
+    UTILISER_NOUVEAU_STEALTH = True
+except ImportError:
+    from playwright_stealth import stealth_sync
+    UTILISER_NOUVEAU_STEALTH = False
 
 TG_TOKEN = os.environ.get("TG_TOKEN")
 TG_CHAT_ID = os.environ.get("TG_CHAT_ID")
@@ -31,7 +37,6 @@ def charger_memoire():
     return []
 
 def sauvegarder_memoire(liste):
-    # On garde les 200 derniers matchs alertés pour ne pas recevoir 10 fois le même message
     with open(FICHIER_MEMOIRE, "w") as f:
         json.dump(liste[-200:], f, indent=2)
 
@@ -48,12 +53,16 @@ def analyser_arbworld():
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
         )
         page = context.new_page()
-        stealth_sync(page) # Masque le robot face à Cloudflare
+        
+        if UTILISER_NOUVEAU_STEALTH:
+            Stealth().apply_stealth_sync(page)
+        else:
+            stealth_sync(page)
 
         print("Connexion à Arbworld...")
         try:
             page.goto(url_cible, wait_until="domcontentloaded", timeout=60000)
-            time.sleep(6) # Attente du chargement des tableaux JavaScript
+            time.sleep(6)
         except Exception as e:
             print(f"Erreur de chargement : {e}")
             browser.close()
@@ -73,15 +82,12 @@ def analyser_arbworld():
             pct_max = 0.0
 
             for col in textes:
-                # Identification du nom du match
                 if (" - " in col or " vs " in col.lower()) and len(col) > 6:
                     match_nom = col
-                # Identification du montant en euros (ex: "42 500 €")
                 if "€" in col or "£" in col:
                     chiffres = re.sub(r"[^\d]", "", col)
                     if chiffres and int(chiffres) > volume_max:
                         volume_max = int(chiffres)
-                # Identification du pourcentage (ex: "85.4%")
                 if "%" in col:
                     m = re.search(r"(\d+(?:[.,]\d+)?)\s*%", col)
                     if m:
@@ -109,4 +115,4 @@ def analyser_arbworld():
 
 if __name__ == "__main__":
     analyser_arbworld()
-  
+    
