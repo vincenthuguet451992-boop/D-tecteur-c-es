@@ -1,6 +1,8 @@
 import os
 import json
 import requests
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 API_KEY = os.environ.get("ODDS_API_KEY")
 TG_TOKEN = os.environ.get("TG_TOKEN")
@@ -16,12 +18,23 @@ BOOKMAKERS_CIBLES = [
     "zebet_fr", "netbet_fr", "pmu_fr", "pinnacle", "onexbet", "betfair_ex_eu"
 ]
 
+def formater_heure_paris(iso_str):
+    try:
+        dt_utc = datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
+        dt_paris = dt_utc.astimezone(ZoneInfo("Europe/Paris"))
+        return dt_paris.strftime("%d/%m à %H:%M")
+    except Exception:
+        return iso_str
+
 def envoyer_telegram(message):
     if not TG_TOKEN or not TG_CHAT_ID:
+        print("ERREUR : TG_TOKEN ou TG_CHAT_ID vide dans les secrets GitHub !")
         return
     domaine_tg = "api.telegram" + ".org"
     url = f"https://{domaine_tg}/bot{TG_TOKEN}/sendMessage"
-    requests.post(url, json={"chat_id": TG_CHAT_ID, "text": message, "parse_mode": "Markdown"})
+    r = requests.post(url, json={"chat_id": TG_CHAT_ID, "text": message, "parse_mode": "Markdown"})
+    if r.status_code != 200:
+        print(f"Erreur Telegram ({r.status_code}) : {r.text}")
 
 def charger_historique():
     if os.path.exists(FICHIER_HISTO):
@@ -38,7 +51,6 @@ def sauvegarder_historique(data):
 
 def scanner():
     domaine_odds = "api.the-odds-api" + ".com"
-    # Ajout de ",totals" pour scanner aussi les Plus/Moins (Over/Under)
     url = f"https://{domaine_odds}/v4/sports/upcoming/odds/?apiKey={API_KEY}&regions=fr,eu&markets=h2h,totals&oddsFormat=decimal"
     
     res = requests.get(url)
@@ -55,9 +67,9 @@ def scanner():
         match_id = match['id']
         sport = match['sport_title']
         rencontre = f"{match['home_team']} vs {match['away_team']}"
+        horaire = formater_heure_paris(match.get('commence_time', ''))
         nouvel_histo[match_id] = {}
 
-        # On sépare l'analyse par type de marché (1N2 vs Over/Under + ligne de buts)
         marches_groupes = {}
 
         for book in match.get('bookmakers', []):
@@ -73,7 +85,6 @@ def scanner():
 
                 for outcome in market['outcomes']:
                     point = outcome.get('point', '')
-                    # Ex: "h2h" ou "totals_2.5"
                     groupe_id = f"{m_key}_{point}" if point != '' else m_key
                     nom_marche = f"Over/Under {point}" if m_key == 'totals' else "1N2 / Vainqueur"
                     issue = f"{outcome['name']} {point}".strip()
@@ -117,7 +128,8 @@ def scanner():
                                 
                                 msg_chute = (
                                     f"📉 *CHUTE DE COTE (-{baisse_pct:.1f}%)*\n"
-                                    f"🏆 {sport} | ⚽ *{rencontre}*\n"
+                                    f"🏆 {sport} | 🕒 {horaire}\n"
+                                    f"⚽ *{rencontre}*\n"
                                     f"📊 Marché : {nom_marche}\n"
                                     f"🏦 *{b_title}* ({issue}) : {ancienne_cote} ➔ *{cote}*{info_fr}"
                                 )
@@ -138,7 +150,8 @@ def scanner():
                     )
                     msg = (
                         f"💰 *SUREBET DÉTECTÉ (+{profit_pct:.2f}%)*\n"
-                        f"🏆 {sport} | ⚽ *{rencontre}*\n"
+                        f"🏆 {sport} | 🕒 {horaire}\n"
+                        f"⚽ *{rencontre}*\n"
                         f"📊 Marché : {g['nom']}\n"
                         f"💵 Gain estimé : *{gain_net:.2f}€*\n\n{details}"
                     )
@@ -155,7 +168,8 @@ def scanner():
                         if ecart_pct >= SEUIL_ERREUR:
                             msg = (
                                 f"🚨 *ERREUR DE COTE (+{ecart_pct:.1f}%)*\n"
-                                f"🏆 {sport} | ⚽ *{rencontre}*\n"
+                                f"🏆 {sport} | 🕒 {horaire}\n"
+                                f"⚽ *{rencontre}*\n"
                                 f"📊 Marché : {g['nom']}\n"
                                 f"🏦 *{item['book_title']}* : {item['issue']} @ *{item['cote']}* (Juste : {cote_juste:.2f})"
                             )
