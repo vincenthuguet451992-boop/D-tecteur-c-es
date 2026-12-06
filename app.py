@@ -21,7 +21,7 @@ def envoyer_telegram(message):
     requests.post(url, json={"chat_id": TG_CHAT_ID, "text": message, "parse_mode": "Markdown"})
 
 def scanner():
-    url = f"https://the-odds-api.com{API_KEY}&regions=fr,eu&markets=h2h&oddsFormat=decimal"
+    url = f"https://the-odds-api.com{API_KEY}&regions=fr,eu&markets=h2h&oddsFormat=decimal" 
     res = requests.get(url)
     if res.status_code != 200:
         print(f"Erreur API : {res.status_code}")
