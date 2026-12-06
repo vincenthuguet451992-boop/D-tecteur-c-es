@@ -15,10 +15,15 @@ except ImportError:
 TG_TOKEN = os.environ.get("TG_TOKEN")
 TG_CHAT_ID = os.environ.get("TG_CHAT_ID")
 
-# --- Réglages de vos alertes ---
-SEUIL_VOLUME = 10000     # Alerte si au moins 10 000 (£ ou €) sont misés sur le match
-SEUIL_POURCENTAGE = 75.0 # Alerte si au moins 75 % de l'argent est sur une seule issue
-COTE_MIN = 1.50          # Ignore les cotes inférieures à 1.50
+# --- Règle 1 : Grands championnats (Gros volumes) ---
+SEUIL_VOLUME_GRAND = 10000     # >= 10 000 £
+SEUIL_PCT_GRAND = 75.0         # >= 75 % sur une issue
+
+# --- Règle 2 : Petites ligues (Volumes moyens mais concentration extrême) ---
+SEUIL_VOLUME_PETIT = 1000      # >= 1 000 £ (évite les matchs à 100 £ sans valeur)
+SEUIL_PCT_PETIT = 90.0         # >= 90 % sur une seule issue
+
+COTE_MIN = 1.50                # Ignore toutes les cotes inférieures à 1.50
 FICHIER_MEMOIRE = "histo_moneyway.json"
 
 def envoyer_telegram(message):
@@ -42,12 +47,11 @@ def charger_memoire():
 
 def sauvegarder_memoire(liste):
     with open(FICHIER_MEMOIRE, "w") as f:
-        json.dump(liste[-500:], f, indent=2)
+        json.dump(liste[-600:], f, indent=2)
 
 def analyser_arbworld():
     domaine_site = "arbworld" + ".net"
     
-    # Liste des 6 marchés surveillés (Football, Tennis et Basket)
     pages_a_scanner = [
         ("⚽ Football 1X2", f"https://{domaine_site}/fr/moneyway/football-1x2"),
         ("⚽ Football Over/Under 1.5", f"https://{domaine_site}/moneyway/football/over-under-1-5"),
@@ -128,10 +132,16 @@ def analyser_arbworld():
 
                 cle_memoire = f"{nom_marche}_{match_nom}"
 
-                if match_nom and volume_max >= SEUIL_VOLUME and pct_max >= SEUIL_POURCENTAGE and cote_cible >= COTE_MIN:
-                    if cle_memoire not in deja_alertes:
+                if match_nom and cote_cible >= COTE_MIN and cle_memoire not in deja_alertes:
+                    type_alerte = None
+                    if volume_max >= SEUIL_VOLUME_GRAND and pct_max >= SEUIL_PCT_GRAND:
+                        type_alerte = "💸 *GROSSE MISE DÉTECTÉE (Grand Volume)*"
+                    elif volume_max >= SEUIL_VOLUME_PETIT and pct_max >= SEUIL_PCT_PETIT:
+                        type_alerte = "🔎 *ANOMALIE PETITE LIGUE (≥ 90% sur 1 issue)*"
+
+                    if type_alerte:
                         msg = (
-                            f"💸 *GROSSE MISE DÉTECTÉE (Moneyway)*\n"
+                            f"{type_alerte}\n"
                             f"📊 Marché : *{nom_marche}*\n"
                             f"🏟️ *{match_nom}*\n"
                             f"🎯 Cote repérée : *{cote_cible:.2f}* (≥ {COTE_MIN})\n"
