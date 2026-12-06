@@ -17,11 +17,13 @@ def envoyer_telegram(message):
     if not TG_TOKEN or not TG_CHAT_ID:
         print("Identifiants Telegram manquants.")
         return
-    url = f"https://telegram.org{TG_TOKEN}/sendMessage"
+    domaine_tg = "api.telegram" + ".org"
+    url = f"https://{domaine_tg}/bot{TG_TOKEN}/sendMessage"
     requests.post(url, json={"chat_id": TG_CHAT_ID, "text": message, "parse_mode": "Markdown"})
 
 def scanner():
-    url = f"https://the-odds-api.com{API_KEY}&regions=fr,eu&markets=h2h&oddsFormat=decimal" 
+    domaine_odds = "api.the-odds-api" + ".com"
+    url = f"https://{domaine_odds}/v4/sports/upcoming/odds/?apiKey={API_KEY}&regions=fr,eu&markets=h2h&oddsFormat=decimal"
     res = requests.get(url)
     if res.status_code != 200:
         print(f"Erreur API : {res.status_code}")
