@@ -16,8 +16,8 @@ TG_TOKEN = os.environ.get("TG_TOKEN")
 TG_CHAT_ID = os.environ.get("TG_CHAT_ID")
 
 # --- Réglages de vos alertes ---
-SEUIL_EUROS = 25000      # Alerte si au moins 25 000 € sont misés sur le match
-SEUIL_POURCENTAGE = 80.0 # Alerte si au moins 80 % de l'argent est sur une seule issue
+SEUIL_EUROS = 10000      # Alerte si au moins 10 000 € sont misés sur le match
+SEUIL_POURCENTAGE = 75.0 # Alerte si au moins 75 % de l'argent est sur une seule issue
 FICHIER_MEMOIRE = "histo_moneyway.json"
 
 def envoyer_telegram(message):
