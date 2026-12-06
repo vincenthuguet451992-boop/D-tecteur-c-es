@@ -16,17 +16,20 @@ TG_TOKEN = os.environ.get("TG_TOKEN")
 TG_CHAT_ID = os.environ.get("TG_CHAT_ID")
 
 # --- Réglages de vos alertes ---
-SEUIL_EUROS = 10000      # Alerte si au moins 10 000 € sont misés sur le match
+SEUIL_VOLUME = 10000     # Alerte si au moins 10 000 (£ ou €) sont misés sur le match
 SEUIL_POURCENTAGE = 75.0 # Alerte si au moins 75 % de l'argent est sur une seule issue
 COTE_MIN = 1.50          # Ignore les cotes inférieures à 1.50
 FICHIER_MEMOIRE = "histo_moneyway.json"
 
 def envoyer_telegram(message):
     if not TG_TOKEN or not TG_CHAT_ID:
+        print("ERREUR : TG_TOKEN ou TG_CHAT_ID vide dans les secrets GitHub !")
         return
     domaine = "api.telegram" + ".org"
     url = f"https://{domaine}/bot{TG_TOKEN}/sendMessage"
-    requests.post(url, json={"chat_id": TG_CHAT_ID, "text": message, "parse_mode": "Markdown"})
+    r = requests.post(url, json={"chat_id": TG_CHAT_ID, "text": message, "parse_mode": "Markdown"})
+    if r.status_code != 200:
+        print(f"Erreur Telegram ({r.status_code}) : {r.text}")
 
 def charger_memoire():
     if os.path.exists(FICHIER_MEMOIRE):
@@ -44,12 +47,12 @@ def sauvegarder_memoire(liste):
 def analyser_arbworld():
     domaine_site = "arbworld" + ".net"
     
-    # Liste de tous les marchés surveillés par votre robot
+    # Adresses exactes d'Arbworld
     pages_a_scanner = [
         ("1X2 (Résultat)", f"https://{domaine_site}/fr/moneyway/football-1x2"),
-        ("Over/Under 1.5 Buts", f"https://{domaine_site}/fr/moneyway/football-over-under-1.5"),
-        ("Over/Under 2.5 Buts", f"https://{domaine_site}/fr/moneyway/football-over-under-2.5"),
-        ("Over/Under 3.5 Buts", f"https://{domaine_site}/fr/moneyway/football-over-under-3.5")
+        ("Over/Under 1.5 Buts", f"https://{domaine_site}/moneyway/football/over-under-1-5"),
+        ("Over/Under 2.5 Buts", f"https://{domaine_site}/moneyway/football/over-under-2-5"),
+        ("Over/Under 3.5 Buts", f"https://{domaine_site}/moneyway/football/over-under-3-5")
     ]
     
     deja_alertes = charger_memoire()
@@ -82,7 +85,7 @@ def analyser_arbworld():
 
             for ligne in lignes:
                 colonnes = ligne.query_selector_all("td")
-                if len(colonnes) < 5:
+                if len(colonnes) < 4:
                     continue
 
                 textes = [c.inner_text().strip().replace("\n", " ") for c in colonnes]
@@ -92,27 +95,33 @@ def analyser_arbworld():
                 cote_cible = 0.0
 
                 for col in textes:
-                    if (" - " in col or " vs " in col.lower()) and len(col) > 6:
+                    # Détection du tiret long "—", tiret normal "-" ou "vs"
+                    if ("—" in col or " - " in col or " vs " in col.lower()) and len(col) > 6:
                         match_nom = col
                     if "€" in col or "£" in col:
-                        chiffres = re.sub(r"[^\d]", "", col)
-                        if chiffres and int(chiffres) > volume_max:
-                            volume_max = int(chiffres)
+                        # On récupère le dernier montant de la cellule (le total du match)
+                        montants = re.findall(r"[£€]\s*([\d\s,]+)|([\d\s,]+)\s*[£€]", col)
+                        for m1, m2 in montants:
+                            brut = m1 if m1 else m2
+                            chiffres = re.sub(r"[^\d]", "", brut)
+                            if chiffres and int(chiffres) > volume_max:
+                                volume_max = int(chiffres)
                     if "%" in col:
                         m_pct = re.search(r"(\d+(?:[.,]\d+)?)\s*%", col)
                         if m_pct:
                             val_pct = float(m_pct.group(1).replace(",", "."))
                             if val_pct > pct_max:
                                 pct_max = val_pct
-                                m_cote = re.search(r"\b([1-9]\d*[.,]\d{2})\b", col)
+                                # Extraction de la cote située juste avant le pourcentage (ex: "1.54 97.1%")
+                                m_cote = re.search(r"\b([1-9]\d*[.,]\d{1,2})\b", col)
                                 if m_cote:
                                     cote_cible = float(m_cote.group(1).replace(",", "."))
 
                 if cote_cible == 0.0:
                     cotes_ligne = []
                     for col in textes:
-                        if "%" not in col and "€" not in col and ":" not in col:
-                            m_c = re.match(r"^([1-9]\d*[.,]\d{2})$", col.strip())
+                        if "%" not in col and "€" not in col and "£" not in col and ":" not in col:
+                            m_c = re.match(r"^([1-9]\d*[.,]\d{1,2})$", col.strip())
                             if m_c:
                                 cotes_ligne.append(float(m_c.group(1).replace(",", ".")))
                     if cotes_ligne:
@@ -120,16 +129,16 @@ def analyser_arbworld():
 
                 cle_memoire = f"{nom_marche}_{match_nom}"
 
-                if match_nom and volume_max >= SEUIL_EUROS and pct_max >= SEUIL_POURCENTAGE and cote_cible >= COTE_MIN:
+                if match_nom and volume_max >= SEUIL_VOLUME and pct_max >= SEUIL_POURCENTAGE and cote_cible >= COTE_MIN:
                     if cle_memoire not in deja_alertes:
                         msg = (
                             f"💸 *GROSSE MISE DÉTECTÉE (Moneyway)*\n"
                             f"📊 Marché : *{nom_marche}*\n"
                             f"⚽ *{match_nom}*\n"
                             f"🎯 Cote repérée : *{cote_cible:.2f}* (≥ {COTE_MIN})\n"
-                            f"💰 Volume échangé : *{volume_max:,} €*\n"
+                            f"💰 Volume échangé : *{volume_max:,} £*\n"
                             f"📈 Concentration : *{pct_max}%* sur une issue\n"
-                            f"📋 Détails : {' | '.join(textes[:6])}"
+                            f"📋 Détails : {' | '.join(textes[:4])}"
                         )
                         envoyer_telegram(msg)
                         deja_alertes.append(cle_memoire)
@@ -142,4 +151,4 @@ def analyser_arbworld():
 
 if __name__ == "__main__":
     analyser_arbworld()
-    
+                                         
