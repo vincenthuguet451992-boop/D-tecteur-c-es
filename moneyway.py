@@ -18,7 +18,7 @@ TG_CHAT_ID = os.environ.get("TG_CHAT_ID")
 # --- Réglages de vos alertes ---
 SEUIL_EUROS = 10000      # Alerte si au moins 10 000 € sont misés sur le match
 SEUIL_POURCENTAGE = 75.0 # Alerte si au moins 75 % de l'argent est sur une seule issue
-COTE_MIN = 1.50          # Ignore les cotes inférieures à 1.50 (gros favoris)
+COTE_MIN = 1.50          # Ignore les cotes inférieures à 1.50
 FICHIER_MEMOIRE = "histo_moneyway.json"
 
 def envoyer_telegram(message):
@@ -39,11 +39,15 @@ def charger_memoire():
 
 def sauvegarder_memoire(liste):
     with open(FICHIER_MEMOIRE, "w") as f:
-        json.dump(liste[-200:], f, indent=2)
+        json.dump(liste[-300:], f, indent=2)
 
 def analyser_arbworld():
     domaine_site = "arbworld" + ".net"
-    url_cible = f"https://{domaine_site}/fr/moneyway/football-1x2"
+    pages_a_scanner = [
+        ("1X2 (Résultat)", f"https://{domaine_site}/fr/moneyway/football-1x2"),
+        ("Over/Under 2.5 Buts", f"https://{domaine_site}/fr/moneyway/football-over-under-2.5")
+    ]
+    
     deja_alertes = charger_memoire()
     nouvelles_alertes = 0
 
@@ -60,73 +64,72 @@ def analyser_arbworld():
         else:
             stealth_sync(page)
 
-        print("Connexion à Arbworld...")
-        try:
-            page.goto(url_cible, wait_until="domcontentloaded", timeout=60000)
-            time.sleep(6)
-        except Exception as e:
-            print(f"Erreur de chargement : {e}")
-            browser.close()
-            return
-
-        lignes = page.query_selector_all("table tr")
-        print(f"Nombre de lignes lues : {len(lignes)}")
-
-        for ligne in lignes:
-            colonnes = ligne.query_selector_all("td")
-            if len(colonnes) < 6:
+        for nom_marche, url_cible in pages_a_scanner:
+            print(f"Connexion à Arbworld ({nom_marche})...")
+            try:
+                page.goto(url_cible, wait_until="domcontentloaded", timeout=60000)
+                time.sleep(6)
+            except Exception as e:
+                print(f"Erreur sur {nom_marche} : {e}")
                 continue
 
-            textes = [c.inner_text().strip().replace("\n", " ") for c in colonnes]
-            match_nom = ""
-            volume_max = 0
-            pct_max = 0.0
-            cote_cible = 0.0
+            lignes = page.query_selector_all("table tr")
+            print(f"Lignes lues ({nom_marche}) : {len(lignes)}")
 
-            for col in textes:
-                if (" - " in col or " vs " in col.lower()) and len(col) > 6:
-                    match_nom = col
-                if "€" in col or "£" in col:
-                    chiffres = re.sub(r"[^\d]", "", col)
-                    if chiffres and int(chiffres) > volume_max:
-                        volume_max = int(chiffres)
-                if "%" in col:
-                    # On récupère le pourcentage et l'éventuelle cote affichée dans la même cellule
-                    m_pct = re.search(r"(\d+(?:[.,]\d+)?)\s*%", col)
-                    if m_pct:
-                        val_pct = float(m_pct.group(1).replace(",", "."))
-                        if val_pct > pct_max:
-                            pct_max = val_pct
-                            # Recherche d'une cote décimale (ex: 1.85 ou 2.10) dans la même cellule
-                            m_cote = re.search(r"\b([1-9]\d*[.,]\d{2})\b", col)
-                            if m_cote:
-                                cote_cible = float(m_cote.group(1).replace(",", "."))
+            for ligne in lignes:
+                colonnes = ligne.query_selector_all("td")
+                if len(colonnes) < 5:
+                    continue
 
-            # Si la cote n'était pas dans la même cellule que le %, on prend la cote minimale trouvée sur la ligne
-            if cote_cible == 0.0:
-                cotes_ligne = []
+                textes = [c.inner_text().strip().replace("\n", " ") for c in colonnes]
+                match_nom = ""
+                volume_max = 0
+                pct_max = 0.0
+                cote_cible = 0.0
+
                 for col in textes:
-                    if "%" not in col and "€" not in col and ":" not in col:
-                        m_c = re.match(r"^([1-9]\d*[.,]\d{2})$", col.strip())
-                        if m_c:
-                            cotes_ligne.append(float(m_c.group(1).replace(",", ".")))
-                if cotes_ligne:
-                    cote_cible = min(cotes_ligne)
+                    if (" - " in col or " vs " in col.lower()) and len(col) > 6:
+                        match_nom = col
+                    if "€" in col or "£" in col:
+                        chiffres = re.sub(r"[^\d]", "", col)
+                        if chiffres and int(chiffres) > volume_max:
+                            volume_max = int(chiffres)
+                    if "%" in col:
+                        m_pct = re.search(r"(\d+(?:[.,]\d+)?)\s*%", col)
+                        if m_pct:
+                            val_pct = float(m_pct.group(1).replace(",", "."))
+                            if val_pct > pct_max:
+                                pct_max = val_pct
+                                m_cote = re.search(r"\b([1-9]\d*[.,]\d{2})\b", col)
+                                if m_cote:
+                                    cote_cible = float(m_cote.group(1).replace(",", "."))
 
-            # Vérification de tous les critères : Volume >= 10 000€, % >= 75%, et Cote >= 1.50
-            if match_nom and volume_max >= SEUIL_EUROS and pct_max >= SEUIL_POURCENTAGE and cote_cible >= COTE_MIN:
-                if match_nom not in deja_alertes:
-                    msg = (
-                        f"💸 *GROSSE MISE DÉTECTÉE (Moneyway)*\n"
-                        f"⚽ *{match_nom}*\n"
-                        f"🎯 Cote repérée : *{cote_cible:.2f}* (≥ {COTE_MIN})\n"
-                        f"💰 Volume échangé : *{volume_max:,} €*\n"
-                        f"📊 Concentration : *{pct_max}%* sur une issue\n"
-                        f"📋 Détails : {' | '.join(textes[:6])}"
-                    )
-                    envoyer_telegram(msg)
-                    deja_alertes.append(match_nom)
-                    nouvelles_alertes += 1
+                if cote_cible == 0.0:
+                    cotes_ligne = []
+                    for col in textes:
+                        if "%" not in col and "€" not in col and ":" not in col:
+                            m_c = re.match(r"^([1-9]\d*[.,]\d{2})$", col.strip())
+                            if m_c:
+                                cotes_ligne.append(float(m_c.group(1).replace(",", ".")))
+                    if cotes_ligne:
+                        cote_cible = min(cotes_ligne)
+
+                cle_memoire = f"{nom_marche}_{match_nom}"
+
+                if match_nom and volume_max >= SEUIL_EUROS and pct_max >= SEUIL_POURCENTAGE and cote_cible >= COTE_MIN:
+                    if cle_memoire not in deja_alertes:
+                        msg = (
+                            f"💸 *GROSSE MISE DÉTECTÉE (Moneyway)*\n"
+                            f"📊 Marché : *{nom_marche}*\n"
+                            f"⚽ *{match_nom}*\n"
+                            f"🎯 Cote repérée : *{cote_cible:.2f}* (≥ {COTE_MIN})\n"
+                            f"💰 Volume échangé : *{volume_max:,} €*\n"
+                            f"📈 Concentration : *{pct_max}%* sur une issue\n"
+                            f"📋 Détails : {' | '.join(textes[:6])}"
+                        )
+                        envoyer_telegram(msg)
+                        deja_alertes.append(cle_memoire)
+                        nouvelles_alertes += 1
 
         browser.close()
 
