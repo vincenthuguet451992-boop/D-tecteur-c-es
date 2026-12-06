@@ -42,17 +42,19 @@ def charger_memoire():
 
 def sauvegarder_memoire(liste):
     with open(FICHIER_MEMOIRE, "w") as f:
-        json.dump(liste[-400:], f, indent=2)
+        json.dump(liste[-500:], f, indent=2)
 
 def analyser_arbworld():
     domaine_site = "arbworld" + ".net"
     
-    # Adresses exactes d'Arbworld
+    # Liste des 6 marchés surveillés (Football, Tennis et Basket)
     pages_a_scanner = [
-        ("1X2 (Résultat)", f"https://{domaine_site}/fr/moneyway/football-1x2"),
-        ("Over/Under 1.5 Buts", f"https://{domaine_site}/moneyway/football/over-under-1-5"),
-        ("Over/Under 2.5 Buts", f"https://{domaine_site}/moneyway/football/over-under-2-5"),
-        ("Over/Under 3.5 Buts", f"https://{domaine_site}/moneyway/football/over-under-3-5")
+        ("⚽ Football 1X2", f"https://{domaine_site}/fr/moneyway/football-1x2"),
+        ("⚽ Football Over/Under 1.5", f"https://{domaine_site}/moneyway/football/over-under-1-5"),
+        ("⚽ Football Over/Under 2.5", f"https://{domaine_site}/moneyway/football/over-under-2-5"),
+        ("⚽ Football Over/Under 3.5", f"https://{domaine_site}/moneyway/football/over-under-3-5"),
+        ("🎾 Tennis Vainqueur", f"https://{domaine_site}/moneyway/tennis"),
+        ("🏀 Basket Vainqueur", f"https://{domaine_site}/moneyway/basketball")
     ]
     
     deja_alertes = charger_memoire()
@@ -95,11 +97,9 @@ def analyser_arbworld():
                 cote_cible = 0.0
 
                 for col in textes:
-                    # Détection du tiret long "—", tiret normal "-" ou "vs"
                     if ("—" in col or " - " in col or " vs " in col.lower()) and len(col) > 6:
                         match_nom = col
                     if "€" in col or "£" in col:
-                        # On récupère le dernier montant de la cellule (le total du match)
                         montants = re.findall(r"[£€]\s*([\d\s,]+)|([\d\s,]+)\s*[£€]", col)
                         for m1, m2 in montants:
                             brut = m1 if m1 else m2
@@ -112,7 +112,6 @@ def analyser_arbworld():
                             val_pct = float(m_pct.group(1).replace(",", "."))
                             if val_pct > pct_max:
                                 pct_max = val_pct
-                                # Extraction de la cote située juste avant le pourcentage (ex: "1.54 97.1%")
                                 m_cote = re.search(r"\b([1-9]\d*[.,]\d{1,2})\b", col)
                                 if m_cote:
                                     cote_cible = float(m_cote.group(1).replace(",", "."))
@@ -134,7 +133,7 @@ def analyser_arbworld():
                         msg = (
                             f"💸 *GROSSE MISE DÉTECTÉE (Moneyway)*\n"
                             f"📊 Marché : *{nom_marche}*\n"
-                            f"⚽ *{match_nom}*\n"
+                            f"🏟️ *{match_nom}*\n"
                             f"🎯 Cote repérée : *{cote_cible:.2f}* (≥ {COTE_MIN})\n"
                             f"💰 Volume échangé : *{volume_max:,} £*\n"
                             f"📈 Concentration : *{pct_max}%* sur une issue\n"
@@ -151,4 +150,4 @@ def analyser_arbworld():
 
 if __name__ == "__main__":
     analyser_arbworld()
-                                         
+    
