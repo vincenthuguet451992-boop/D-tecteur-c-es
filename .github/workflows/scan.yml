@@ -1,0 +1,25 @@
+name: Scan Surebets Telegram
+
+on:
+  schedule:
+    - cron: '0 * * * *'  # Lance le scan automatiquement toutes les heures
+  workflow_dispatch:     # Permet aussi de le lancer manuellement d'un clic
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installation Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Installation requests
+        run: pip install requests
+      - name: Lancement du scanner
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+        run: python app.py
+        
