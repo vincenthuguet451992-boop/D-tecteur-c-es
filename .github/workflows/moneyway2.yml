@@ -1,0 +1,36 @@
+name: Scan Grosses Mises Moneyway
+
+on:
+  schedule:
+    - cron: '0 */2 * * *' # Scan automatique toutes les 2 heures
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installation Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Installation Playwright et Stealth
+        run: |
+          pip install requests playwright playwright-stealth
+          playwright install chromium
+      - name: Analyse Arbworld
+        env:
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+        run: python moneyway.py
+      - name: Sauvegarde memoire
+        run: |
+          git config user.name "Bot Moneyway"
+          git config user.email "bot@github.com"
+          git add histo_moneyway.json
+          git commit -m "Mise a jour memoire moneyway" || exit 0
+          git push
+          
