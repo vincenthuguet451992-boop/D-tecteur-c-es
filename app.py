@@ -38,7 +38,8 @@ def sauvegarder_historique(data):
 
 def scanner():
     domaine_odds = "api.the-odds-api" + ".com"
-    url = f"https://{domaine_odds}/v4/sports/upcoming/odds/?apiKey={API_KEY}&regions=fr,eu&markets=h2h&oddsFormat=decimal"
+    # Ajout de ",totals" pour scanner aussi les Plus/Moins (Over/Under)
+    url = f"https://{domaine_odds}/v4/sports/upcoming/odds/?apiKey={API_KEY}&regions=fr,eu&markets=h2h,totals&oddsFormat=decimal"
     
     res = requests.get(url)
     if res.status_code != 200:
@@ -54,12 +55,10 @@ def scanner():
         match_id = match['id']
         sport = match['sport_title']
         rencontre = f"{match['home_team']} vs {match['away_team']}"
-        
-        meilleures_cotes = {}
-        meilleures_cotes_fr = {}
-        cotes_pinnacle = {}
-        toutes_les_cotes = []
         nouvel_histo[match_id] = {}
+
+        # On sépare l'analyse par type de marché (1N2 vs Over/Under + ligne de buts)
+        marches_groupes = {}
 
         for book in match.get('bookmakers', []):
             b_key = book['key']
@@ -68,84 +67,104 @@ def scanner():
                 continue
 
             for market in book.get('markets', []):
-                if market['key'] == 'h2h':
-                    for outcome in market['outcomes']:
-                        issue = outcome['name']
-                        cote = outcome['price']
-                        
-                        toutes_les_cotes.append({"book_key": b_key, "book_title": b_title, "issue": issue, "cote": cote})
-                        
-                        if b_key == "pinnacle":
-                            cotes_pinnacle[issue] = cote
+                m_key = market['key']
+                if m_key not in ['h2h', 'totals']:
+                    continue
 
-                        if issue not in meilleures_cotes or cote > meilleures_cotes[issue]['cote']:
-                            meilleures_cotes[issue] = {'cote': cote, 'bookmaker': b_title}
+                for outcome in market['outcomes']:
+                    point = outcome.get('point', '')
+                    # Ex: "h2h" ou "totals_2.5"
+                    groupe_id = f"{m_key}_{point}" if point != '' else m_key
+                    nom_marche = f"Over/Under {point}" if m_key == 'totals' else "1N2 / Vainqueur"
+                    issue = f"{outcome['name']} {point}".strip()
+                    cote = outcome['price']
 
-                        if b_key.endswith('_fr'):
-                            if issue not in meilleures_cotes_fr or cote > meilleures_cotes_fr[issue]['cote']:
-                                meilleures_cotes_fr[issue] = {'cote': cote, 'bookmaker': b_title}
+                    if groupe_id not in marches_groupes:
+                        marches_groupes[groupe_id] = {
+                            "nom": nom_marche,
+                            "meilleures": {},
+                            "meilleures_fr": {},
+                            "pinnacle": {},
+                            "toutes": []
+                        }
 
-                        # Sauvegarde pour suivi des variations (priorité Pinnacle / Betfair / 1xBet)
-                        cle_suivi = f"{b_key}_{issue}"
-                        nouvel_histo[match_id][cle_suivi] = cote
+                    g = marches_groupes[groupe_id]
+                    g["toutes"].append({"book_key": b_key, "book_title": b_title, "issue": issue, "cote": cote})
 
-                        # Vérification CHUTE DE COTE (Dropping Odds)
-                        if match_id in ancien_histo and cle_suivi in ancien_histo[match_id]:
-                            ancienne_cote = ancien_histo[match_id][cle_suivi]
-                            if ancienne_cote > cote:
-                                baisse_pct = ((ancienne_cote - cote) / ancienne_cote) * 100
-                                if baisse_pct >= SEUIL_CHUTE and b_key in ["pinnacle", "betfair_ex_eu", "onexbet"]:
-                                    info_fr = ""
-                                    if issue in meilleures_cotes_fr:
-                                        fr = meilleures_cotes_fr[issue]
-                                        info_fr = f"\n🇫🇷 Dispo en France : *{fr['cote']}* chez *{fr['bookmaker']}*"
-                                    
-                                    msg_chute = (
-                                        f"📉 *CHUTE DE COTE (-{baisse_pct:.1f}%)*\n"
-                                        f"🏆 {sport} | ⚽ *{rencontre}*\n"
-                                        f"🏦 *{b_title}* ({issue}) : {ancienne_cote} ➔ *{cote}*{info_fr}"
-                                    )
-                                    envoyer_telegram(msg_chute)
-                                    alertes += 1
+                    if b_key == "pinnacle":
+                        g["pinnacle"][issue] = cote
 
-        # 1. Vérification SUREBET
-        if len(meilleures_cotes) >= 2:
-            somme_inv = sum(1 / info['cote'] for info in meilleures_cotes.values())
-            if somme_inv < 1.0:
-                profit_pct = ((1 / somme_inv) - 1) * 100
-                gain_net = MISE_TOTALE * (profit_pct / 100)
-                details = "\n".join(
-                    f"• {iss} @ *{inf['cote']}* ({inf['bookmaker']}) ➔ Miser *{(MISE_TOTALE / inf['cote']) / somme_inv:.2f}€*"
-                    for iss, inf in meilleures_cotes.items()
-                )
-                msg = (
-                    f"💰 *SUREBET DÉTECTÉ (+{profit_pct:.2f}%)*\n"
-                    f"🏆 {sport} | ⚽ *{rencontre}*\n"
-                    f"💵 Gain estimé : *{gain_net:.2f}€*\n\n{details}"
-                )
-                envoyer_telegram(msg)
-                alertes += 1
+                    if issue not in g["meilleures"] or cote > g["meilleures"][issue]['cote']:
+                        g["meilleures"][issue] = {'cote': cote, 'bookmaker': b_title}
 
-        # 2. Vérification ERREUR DE COTE vs Pinnacle
-        if len(cotes_pinnacle) >= 2:
-            marge_pin = sum(1 / c for c in cotes_pinnacle.values())
-            for item in toutes_les_cotes:
-                if item['book_key'] != "pinnacle" and item['issue'] in cotes_pinnacle:
-                    cote_juste = cotes_pinnacle[item['issue']] * marge_pin
-                    ecart_pct = ((item['cote'] / cote_juste) - 1) * 100
-                    if ecart_pct >= SEUIL_ERREUR:
-                        msg = (
-                            f"🚨 *ERREUR DE COTE (+{ecart_pct:.1f}%)*\n"
-                            f"🏆 {sport} | ⚽ *{rencontre}*\n"
-                            f"🏦 *{item['book_title']}* : {item['issue']} @ *{item['cote']}* (Juste : {cote_juste:.2f})"
-                        )
-                        envoyer_telegram(msg)
-                        alertes += 1
+                    if b_key.endswith('_fr'):
+                        if issue not in g["meilleures_fr"] or cote > g["meilleures_fr"][issue]['cote']:
+                            g["meilleures_fr"][issue] = {'cote': cote, 'bookmaker': b_title}
+
+                    # Sauvegarde pour suivi des chutes de cotes
+                    cle_suivi = f"{b_key}_{groupe_id}_{issue}"
+                    nouvel_histo[match_id][cle_suivi] = cote
+
+                    if match_id in ancien_histo and cle_suivi in ancien_histo[match_id]:
+                        ancienne_cote = ancien_histo[match_id][cle_suivi]
+                        if ancienne_cote > cote:
+                            baisse_pct = ((ancienne_cote - cote) / ancienne_cote) * 100
+                            if baisse_pct >= SEUIL_CHUTE and b_key in ["pinnacle", "betfair_ex_eu", "onexbet"]:
+                                info_fr = ""
+                                if issue in g["meilleures_fr"]:
+                                    fr = g["meilleures_fr"][issue]
+                                    info_fr = f"\n🇫🇷 Dispo en France : *{fr['cote']}* chez *{fr['bookmaker']}*"
+                                
+                                msg_chute = (
+                                    f"📉 *CHUTE DE COTE (-{baisse_pct:.1f}%)*\n"
+                                    f"🏆 {sport} | ⚽ *{rencontre}*\n"
+                                    f"📊 Marché : {nom_marche}\n"
+                                    f"🏦 *{b_title}* ({issue}) : {ancienne_cote} ➔ *{cote}*{info_fr}"
+                                )
+                                envoyer_telegram(msg_chute)
+                                alertes += 1
+
+        # Analyse des Surebets et Erreurs de cote pour chaque marché du match
+        for groupe_id, g in marches_groupes.items():
+            # 1. SUREBET
+            if len(g["meilleures"]) >= 2:
+                somme_inv = sum(1 / info['cote'] for info in g["meilleures"].values())
+                if somme_inv < 1.0:
+                    profit_pct = ((1 / somme_inv) - 1) * 100
+                    gain_net = MISE_TOTALE * (profit_pct / 100)
+                    details = "\n".join(
+                        f"• {iss} @ *{inf['cote']}* ({inf['bookmaker']}) ➔ Miser *{(MISE_TOTALE / inf['cote']) / somme_inv:.2f}€*"
+                        for iss, inf in g["meilleures"].items()
+                    )
+                    msg = (
+                        f"💰 *SUREBET DÉTECTÉ (+{profit_pct:.2f}%)*\n"
+                        f"🏆 {sport} | ⚽ *{rencontre}*\n"
+                        f"📊 Marché : {g['nom']}\n"
+                        f"💵 Gain estimé : *{gain_net:.2f}€*\n\n{details}"
+                    )
+                    envoyer_telegram(msg)
+                    alertes += 1
+
+            # 2. ERREUR DE COTE vs Pinnacle
+            if len(g["pinnacle"]) >= 2:
+                marge_pin = sum(1 / c for c in g["pinnacle"].values())
+                for item in g["toutes"]:
+                    if item['book_key'] != "pinnacle" and item['issue'] in g["pinnacle"]:
+                        cote_juste = g["pinnacle"][item['issue']] * marge_pin
+                        ecart_pct = ((item['cote'] / cote_juste) - 1) * 100
+                        if ecart_pct >= SEUIL_ERREUR:
+                            msg = (
+                                f"🚨 *ERREUR DE COTE (+{ecart_pct:.1f}%)*\n"
+                                f"🏆 {sport} | ⚽ *{rencontre}*\n"
+                                f"📊 Marché : {g['nom']}\n"
+                                f"🏦 *{item['book_title']}* : {item['issue']} @ *{item['cote']}* (Juste : {cote_juste:.2f})"
+                            )
+                            envoyer_telegram(msg)
+                            alertes += 1
 
     sauvegarder_historique(nouvel_histo)
     print(f"Scan terminé. {alertes} alerte(s) envoyée(s). Historique mis à jour.")
 
 if __name__ == "__main__":
     scanner()
-    
     
