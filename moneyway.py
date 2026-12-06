@@ -39,13 +39,17 @@ def charger_memoire():
 
 def sauvegarder_memoire(liste):
     with open(FICHIER_MEMOIRE, "w") as f:
-        json.dump(liste[-300:], f, indent=2)
+        json.dump(liste[-400:], f, indent=2)
 
 def analyser_arbworld():
     domaine_site = "arbworld" + ".net"
+    
+    # Liste de tous les marchés surveillés par votre robot
     pages_a_scanner = [
         ("1X2 (Résultat)", f"https://{domaine_site}/fr/moneyway/football-1x2"),
-        ("Over/Under 2.5 Buts", f"https://{domaine_site}/fr/moneyway/football-over-under-2.5")
+        ("Over/Under 1.5 Buts", f"https://{domaine_site}/fr/moneyway/football-over-under-1.5"),
+        ("Over/Under 2.5 Buts", f"https://{domaine_site}/fr/moneyway/football-over-under-2.5"),
+        ("Over/Under 3.5 Buts", f"https://{domaine_site}/fr/moneyway/football-over-under-3.5")
     ]
     
     deja_alertes = charger_memoire()
@@ -68,7 +72,7 @@ def analyser_arbworld():
             print(f"Connexion à Arbworld ({nom_marche})...")
             try:
                 page.goto(url_cible, wait_until="domcontentloaded", timeout=60000)
-                time.sleep(6)
+                time.sleep(5)
             except Exception as e:
                 print(f"Erreur sur {nom_marche} : {e}")
                 continue
