@@ -20,7 +20,7 @@ SEUIL_VOLUME_GRAND = 10000     # >= 10 000 £
 SEUIL_PCT_GRAND = 75.0         # >= 75 % sur une issue
 
 # --- Règle 2 : Petites ligues (Volumes moyens mais concentration extrême) ---
-SEUIL_VOLUME_PETIT = 1000      # >= 1 000 £ (évite les matchs à 100 £ sans valeur)
+SEUIL_VOLUME_PETIT = 1000      # >= 1 000 £
 SEUIL_PCT_PETIT = 90.0         # >= 90 % sur une seule issue
 
 COTE_MIN = 1.50                # Ignore toutes les cotes inférieures à 1.50
@@ -47,17 +47,21 @@ def charger_memoire():
 
 def sauvegarder_memoire(liste):
     with open(FICHIER_MEMOIRE, "w") as f:
-        json.dump(liste[-600:], f, indent=2)
+        json.dump(liste[-800:], f, indent=2)
 
 def analyser_arbworld():
     domaine_site = "arbworld" + ".net"
     
+    # Liste des 9 marchés (Avant-match + En Direct / Live)
     pages_a_scanner = [
         ("⚽ Football 1X2", f"https://{domaine_site}/fr/moneyway/football-1x2"),
         ("⚽ Football Over/Under 1.5", f"https://{domaine_site}/moneyway/football/over-under-1-5"),
         ("⚽ Football Over/Under 2.5", f"https://{domaine_site}/moneyway/football/over-under-2-5"),
         ("⚽ Football Over/Under 3.5", f"https://{domaine_site}/moneyway/football/over-under-3-5"),
+        ("🔴 LIVE Football 1X2", f"https://{domaine_site}/moneyway/football/1x2-live"),
+        ("🔴 LIVE Football Over/Under 2.5", f"https://{domaine_site}/moneyway/football/over-under-2-5-live"),
         ("🎾 Tennis Vainqueur", f"https://{domaine_site}/moneyway/tennis"),
+        ("🔴 LIVE Tennis", f"https://{domaine_site}/moneyway/tennis/live"),
         ("🏀 Basket Vainqueur", f"https://{domaine_site}/moneyway/basketball")
     ]
     
@@ -81,7 +85,7 @@ def analyser_arbworld():
             print(f"Connexion à Arbworld ({nom_marche})...")
             try:
                 page.goto(url_cible, wait_until="domcontentloaded", timeout=60000)
-                time.sleep(5)
+                time.sleep(4)
             except Exception as e:
                 print(f"Erreur sur {nom_marche} : {e}")
                 continue
