@@ -15,7 +15,7 @@ FICHIER_HISTO = "historique.json"
 
 BOOKMAKERS_CIBLES = [
     "winamax_fr", "betclic_fr", "unibet_fr", "parionssport_fr",
-    "zebet_fr", "netbet_fr", "pmu_fr", "pinnacle", "onexbet", "betfair_ex_eu"
+    "zebet_fr", "netbet_fr", "pmu_fr", "pinnacle", "onexbet"
 ]
 
 def formater_heure_paris(iso_str):
@@ -120,7 +120,7 @@ def scanner():
                         ancienne_cote = ancien_histo[match_id][cle_suivi]
                         if ancienne_cote > cote:
                             baisse_pct = ((ancienne_cote - cote) / ancienne_cote) * 100
-                            if baisse_pct >= SEUIL_CHUTE and b_key in ["pinnacle", "betfair_ex_eu", "onexbet"]:
+                            if baisse_pct >= SEUIL_CHUTE and b_key in ["pinnacle", "onexbet"]:
                                 info_fr = ""
                                 if issue in g["meilleures_fr"]:
                                     fr = g["meilleures_fr"][issue]
